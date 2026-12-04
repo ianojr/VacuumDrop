@@ -31,11 +31,25 @@ pub enum WifiDirect {
     },
 }
 
+/// The port the local interface listens on when none is given.
+///
+/// Distinct from [`default_bind`]: that is a peer-to-peer listening address,
+/// this is the private browser interface. Fixed rather than random so the
+/// address printed at startup is predictable, and `#<token>` still guards it.
+pub const DEFAULT_GUI_PORT: u16 = 9001;
+
 /// What the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Print usage.
     Help,
+    /// Serve the local graphical interface and open it in a browser.
+    Gui {
+        /// Port for the loopback interface.
+        port: u16,
+        /// Whether to launch the default browser.
+        open: bool,
+    },
     /// Print the build version.
     Version,
     /// Accept incoming sessions.
@@ -67,9 +81,17 @@ pub struct Cli {
 }
 
 impl Default for Cli {
+    /// Opening the binary with no arguments shows the interface.
+    ///
+    /// The command line is still there for scripts and for the other
+    /// subcommands; it is simply not the default any more. A person who
+    /// double-clicks the binary asked to use the program, not to read help.
     fn default() -> Self {
         Self {
-            command: Command::Help,
+            command: Command::Gui {
+                port: DEFAULT_GUI_PORT,
+                open: true,
+            },
             device_name: default_device_name(),
         }
     }
@@ -111,6 +133,8 @@ pub enum ParseError {
     MissingDeviceId,
     /// A duration argument was not a positive number of seconds.
     BadDuration(String),
+    /// The interface port was not a usable TCP port.
+    BadPort(String),
 }
 
 impl std::fmt::Display for ParseError {
@@ -136,6 +160,10 @@ impl std::fmt::Display for ParseError {
             ParseError::BadDuration(d) => write!(
                 f,
                 "`{d}` is not a valid duration (expected a positive number of seconds, e.g. 120)"
+            ),
+            ParseError::BadPort(p) => write!(
+                f,
+                "`{p}` is not a usable port (expected 1-65535, e.g. 9001)"
             ),
         }
     }
@@ -182,6 +210,41 @@ where
     let command = match first.as_str() {
         "help" => Command::Help,
         "version" => Command::Version,
+        "gui" => {
+            let mut port = DEFAULT_GUI_PORT;
+            let mut open = true;
+            let mut port_seen = false;
+
+            while let Some(arg) = iter.next() {
+                match arg.as_str() {
+                    "--name" => {
+                        if device_name != name {
+                            return Err(ParseError::DuplicateFlag("--name"));
+                        }
+                        device_name = iter.next().ok_or(ParseError::MissingValue("--name"))?;
+                    }
+                    "--port" => {
+                        if port_seen {
+                            return Err(ParseError::DuplicateFlag("--port"));
+                        }
+                        port_seen = true;
+                        let raw = iter.next().ok_or(ParseError::MissingValue("--port"))?;
+                        port = raw
+                            .parse()
+                            .map_err(|_| ParseError::BadPort(raw))?;
+                    }
+                    "--no-open" => open = false,
+                    other => {
+                        return Err(ParseError::UnknownFlag {
+                            command: "gui",
+                            flag: other.to_owned(),
+                        });
+                    }
+                }
+            }
+
+            Command::Gui { port, open }
+        }
         "listen" | "connect" | "ping" => {
             while let Some(arg) = iter.next() {
                 match arg.as_str() {
@@ -346,6 +409,7 @@ USAGE:
     p2p <command> [options]
 
 COMMANDS:
+    gui [--port <n>] [--no-open] Open the graphical interface (the default)
     listen [--addr <host:port>]   Accept incoming sessions
     connect <host:port>          Connect to a peer and negotiate a session
     ping <host:port>             Send a keepalive probe
@@ -365,6 +429,10 @@ OPTIONS:
     -V, --version                Show the version
 
 DEFAULT:
+    No arguments starts the graphical interface: a browser window on this
+    machine, served from 127.0.0.1 with a one-time token. Nothing is exposed to
+    the network by the interface itself.
+
     listen binds {bind}
 
 WIFI-DIRECT BUILD FLAG:
@@ -417,8 +485,36 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_shows_help() {
-        assert_eq!(p(&[]).unwrap().command, Command::Help);
+    fn no_arguments_opens_the_interface() {
+        // Double-clicking the binary must land in the interface, not on help
+        // text the person did not ask for.
+        assert_eq!(
+            p(&[]).unwrap().command,
+            Command::Gui {
+                port: DEFAULT_GUI_PORT,
+                open: true
+            }
+        );
+    }
+
+    #[test]
+    fn gui_flags_are_parsed() {
+        assert_eq!(
+            p(&["gui", "--port", "7000", "--no-open"]).unwrap().command,
+            Command::Gui {
+                port: 7000,
+                open: false
+            }
+        );
+        assert_eq!(
+            p(&["gui"]).unwrap().command,
+            Command::Gui {
+                port: DEFAULT_GUI_PORT,
+                open: true
+            }
+        );
+        assert!(p(&["gui", "--port", "nope"]).is_err());
+        assert!(p(&["gui", "--nonsense"]).is_err());
     }
 
     #[test]
@@ -616,7 +712,7 @@ mod tests {
     #[test]
     fn usage_documents_every_command() {
         let text = usage();
-        for cmd in ["listen", "connect", "ping", "help", "version"] {
+        for cmd in ["gui", "listen", "connect", "ping", "help", "version"] {
             assert!(text.contains(cmd), "usage does not mention `{cmd}`");
         }
     }

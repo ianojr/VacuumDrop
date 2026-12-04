@@ -163,18 +163,11 @@ impl SessionConfig {
     /// device name discovered after `listen` has already bound is a worse
     /// failure than one caught before.
     pub fn validate(&self) -> Result<(), Violation> {
-        if self.device_name.is_empty() {
-            return Err(Violation::new("device_name", "must not be empty"));
-        }
-        if self.device_name.len() > self.limits.max_name_length {
-            return Err(Violation::new(
-                "device_name",
-                "exceeds the configured maximum length",
-            ));
-        }
-        if self.device_name.chars().any(|c| c.is_control()) {
-            return Err(Violation::new("device_name", "contains control characters"));
-        }
+        // Shared with `PeerDescription::new`, not a weaker local copy. A name
+        // this device chose for itself must satisfy exactly the rules a received
+        // name does, or `p2p listen` accepts a name that every peer then
+        // refuses during the handshake.
+        vacuumdrop_core::validate_display_name("device_name", &self.device_name, &self.limits)?;
         if self.max_chunk_size == 0 {
             return Err(Violation::new("max_chunk_size", "must be non-zero"));
         }
@@ -746,6 +739,65 @@ mod tests {
     fn config_rejects_control_characters_in_name() {
         let c = config("evil\u{1b}[31m");
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn config_rejects_invisible_formatting_characters_in_name() {
+        // `is_control()` is false for all of these, and the local path used to
+        // rely on it alone. A user whose own name contained RIGHT-TO-LEFT
+        // OVERRIDE therefore started `p2p listen`, saw the spoofed name printed,
+        // and was then refused by every peer that connected. A local name and a
+        // received name must be judged by the same rules.
+        for c in [
+            '\u{202E}', // RIGHT-TO-LEFT OVERRIDE
+            '\u{202D}', // LEFT-TO-RIGHT OVERRIDE
+            '\u{200B}', // ZERO WIDTH SPACE
+            '\u{FEFF}', // BOM
+            '\u{2060}', // WORD JOINER
+            '\u{2066}', // LEFT-TO-RIGHT ISOLATE
+            '\u{E000}', // private use
+        ] {
+            let name = format!("Ian{c}s Laptop");
+            assert!(
+                !c.is_control(),
+                "{c:?} is a control character, so the test would not prove anything"
+            );
+            assert!(
+                config(name.clone()).validate().is_err(),
+                "accepted {c:?} in {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn config_accepts_ordinary_international_names() {
+        for name in ["Büro", "笔记本", "Ноутбук", "café ☕", "🎧 headphones"] {
+            assert!(
+                config(name).validate().is_ok(),
+                "rejected a legitimate device name {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_and_remote_names_are_judged_identically() {
+        // The two paths share one validator; this pins that they stay shared.
+        // A divergence is a silent, asymmetric failure: accepted locally,
+        // refused by every peer.
+        let limits = Limits::new();
+        for name in [
+            "ok",
+            "Büro",
+            "",
+            "a\u{202E}b",
+            "a\u{1b}[31m",
+            &"x".repeat(256),
+        ] {
+            let local = config(name).validate().is_ok();
+            let remote =
+                PeerDescription::new(name.to_owned(), vec![1], vec![], 1024, &limits).is_ok();
+            assert_eq!(local, remote, "paths disagree about {name:?}");
+        }
     }
 
     #[test]

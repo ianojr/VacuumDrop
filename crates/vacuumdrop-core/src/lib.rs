@@ -27,7 +27,7 @@ pub mod state;
 
 pub use domain::{
     Capability, Event, NegotiatedVersion, PeerAddress, PeerDescription, PeerId, SessionId,
-    TransferId, TransferProgress, TransferState,
+    TransferId, TransferProgress, TransferState, validate_display_name,
 };
 pub use error::{
     AuthenticationError, AuthorizationError, Error, IntegrityError, InvalidMessageError,

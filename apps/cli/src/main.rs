@@ -1,7 +1,9 @@
 //! The `p2p` command-line interface.
 //!
-//! Phase 1 scope: listen, connect, ping, help, version. No UI, no file transfer,
-//! no discovery. Charter 75 puts all of those later, and `docs/roadmap.md`
+//! Running it with no arguments opens the graphical interface; the subcommands
+//! (listen, connect, ping, wifi-direct, help, version) remain for scripts and
+//! for anyone who prefers a terminal. No file transfer, no discovery beyond
+//! Wi-Fi Direct's own scan. Charter 75 puts those later, and `docs/roadmap.md`
 //! section 9 puts transfer in Phase 5.
 //!
 //! # What this binary does and does not do
@@ -20,6 +22,7 @@
 
 mod cli;
 mod commands;
+mod gui;
 
 use std::process::ExitCode;
 

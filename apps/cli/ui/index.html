@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>VacuumDrop</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<div class="backdrop" aria-hidden="true">
+  <div class="glow glow-a"></div>
+  <div class="glow glow-b"></div>
+  <div class="grid-lines"></div>
+</div>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2 5.6 10.4a8.4 8.4 0 1 0 12.8 0L12 3.2Z"/>
+          <path d="M9.2 13.4a3.4 3.4 0 0 0 3.4 3.4"/>
+        </svg>
+      </span>
+      <div class="brand-text">
+        <h1>VacuumDrop</h1>
+        <p>Direct device-to-device sessions</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span class="pill" id="status-pill" data-state="idle" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="status-text">Ready</span>
+      </span>
+      <button class="btn btn-stop" id="stop-btn" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="7" y="7" width="10" height="10" rx="2"/>
+        </svg>
+        Stop
+      </button>
+      <button class="icon-btn" id="theme-toggle" type="button" title="Switch theme"
+              aria-label="Switch theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 13.4A8.4 8.4 0 1 1 10.6 4a6.7 6.7 0 0 0 9.4 9.4Z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="banner banner-warn" role="note">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 4.8 3.6 19.2h16.8L12 4.8Z"/>
+      <path d="M12 10v3.6"/>
+      <path d="M12 16.6h.01"/>
+    </svg>
+    <p>
+      Sessions are <strong>unencrypted</strong> and <strong>unauthenticated</strong>.
+      Version negotiation proves both sides speak the same protocol; it does not
+      establish who the peer is. Encryption and authentication arrive in Phase&nbsp;4.
+    </p>
+  </div>
+
+  <div class="banner banner-offline" id="offline-banner" role="alert" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    <p id="offline-text">Connecting to the local service…</p>
+  </div>
+
+  <main class="layout">
+
+    <section class="column col-actions" aria-label="Connection controls">
+
+      <article class="card card-action">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">1</span>
+          <div class="card-title">
+            <h2>Receive on this device</h2>
+            <p class="sub">Start listening, then give the other person your address.</p>
+          </div>
+        </div>
+
+        <div class="addresses">
+          <span class="addresses-label">Share one of these</span>
+          <div class="chips" id="addr-list">
+            <span class="chip chip-static">finding your address…</span>
+          </div>
+        </div>
+
+        <p class="note" id="addr-note">
+          Only devices on the same network can reach these addresses.
+        </p>
+
+        <div id="listening-panel" class="waiting" hidden>
+          <span class="spinner spinner-lg" aria-hidden="true"></span>
+          <div>
+            <p class="waiting-title">Waiting for a peer…</p>
+            <p class="muted">
+              The other person should open VacuumDrop and enter your address under
+              <strong>Connect to a device</strong>.
+            </p>
+          </div>
+        </div>
+
+        <div class="row">
+          <button class="btn btn-primary" data-action="listen" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4v12"/>
+              <path d="m7 11 5 5 5-5"/>
+              <path d="M5 20h14"/>
+            </svg>
+            Start listening
+          </button>
+          <span class="muted" id="listen-hint">Waits up to 2 minutes for one peer.</span>
+        </div>
+
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="advanced-body">
+            <label class="field">
+              <span class="label">Listen on</span>
+              <input id="bind-addr" type="text" value="0.0.0.0:9000" spellcheck="false"
+                     autocomplete="off" inputmode="url">
+            </label>
+            <p class="note">
+              <code>0.0.0.0</code> accepts connections from your whole network.
+              <code>127.0.0.1</code> accepts only from this machine.
+            </p>
+          </div>
+        </details>
+      </article>
+
+      <article class="card card-action">
+        <div class="card-head">
+          <span class="step" aria-hidden="true">2</span>
+          <div class="card-title">
+            <h2>Connect to a device</h2>
+            <p class="sub">Enter the address the other person shared with you.</p>
+          </div>
+        </div>
+
+        <label class="field">
+          <span class="label">Peer address</span>
+          <input id="peer-addr" type="text" placeholder="192.168.1.7:9000" spellcheck="false"
+                 autocomplete="off" inputmode="url">
+        </label>
+
+        <div class="row">
+          <button class="btn btn-primary" data-action="connect" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20V5"/>
+              <path d="m7 10 5-5 5 5"/>
+            </svg>
+            Connect
+          </button>
+          <button class="btn" data-action="ping" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 12h3l2.5-6 4 12 2.5-6h5"/>
+            </svg>
+            Ping
+          </button>
+        </div>
+        <p class="note">
+          Both devices need VacuumDrop open. Ping checks the link without keeping a session.
+        </p>
+      </article>
+
+      <article class="card card-settings">
+        <details class="advanced advanced-top">
+          <summary>
+            <span class="summary-title">This device</span>
+            <span class="summary-meta" id="name-summary">name</span>
+          </summary>
+          <div class="advanced-body">
+            <label class="field">
+              <span class="label">Device name</span>
+              <input id="device-name" type="text" maxlength="255" spellcheck="false"
+                     autocomplete="off" placeholder="loading…">
+            </label>
+            <p class="note">
+              The name peers see during the handshake. Invisible or control characters
+              are refused, because they can make a device look like one you trust.
+            </p>
+            <div class="row">
+              <button class="btn btn-ghost" id="reset-name" type="button">
+                Reset to host name
+              </button>
+              <span class="muted" id="name-state" role="status"></span>
+            </div>
+          </div>
+        </details>
+
+        <details class="advanced">
+          <summary>
+            <span class="summary-title">Wi-Fi Direct</span>
+            <span class="tag" id="wifi-tag">checking…</span>
+          </summary>
+          <div class="advanced-body">
+            <p class="note">
+              Radio discovery. Wi-Fi Direct supplies only an <em>address</em>; the
+              session that follows is the same TCP protocol, unchanged.
+            </p>
+            <div class="row wrap">
+              <button class="btn" data-action="wifi-probe" type="button">Probe adapter</button>
+              <button class="btn" data-action="wifi-discover" type="button">Discover peers</button>
+              <button class="btn" data-action="wifi-advertise" type="button">Advertise 120s</button>
+            </div>
+            <label class="field">
+              <span class="label">Nearby device id</span>
+              <input id="device-id" type="text" placeholder="paste an id from Discover"
+                     spellcheck="false" autocomplete="off">
+            </label>
+            <div class="row">
+              <button class="btn" data-action="wifi-connect" type="button">
+                Form group &amp; connect
+              </button>
+            </div>
+          </div>
+        </details>
+      </article>
+
+    </section>
+
+    <section class="column col-view" aria-label="Session and activity">
+
+      <article class="card card-session">
+        <div class="card-head">
+          <div class="card-title">
+            <h2>Session</h2>
+            <p class="sub">The negotiated link, once one exists.</p>
+          </div>
+          <span class="tag" id="session-tag">none</span>
+        </div>
+
+        <div id="session-empty" class="empty">
+          <span class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="6" cy="12" r="3"/>
+              <circle cx="18" cy="12" r="3"/>
+              <path d="M9 12h6" stroke-dasharray="2 2"/>
+            </svg>
+          </span>
+          <p>No session yet.</p>
+          <p class="muted">
+            Share your address, or connect to someone else's. A session appears here
+            as soon as the handshake completes.
+          </p>
+        </div>
+
+        <dl class="kv" id="session-fields" hidden>
+          <div><dt>Peer</dt><dd id="s-peer"></dd></div>
+          <div><dt>Protocol</dt><dd id="s-version"></dd></div>
+          <div><dt>Chunk size</dt><dd id="s-chunk"></dd></div>
+          <div><dt>Transport</dt><dd id="s-transport"></dd></div>
+          <div><dt>Session id</dt><dd id="s-id"></dd></div>
+        </dl>
+      </article>
+
+      <article class="card card-log">
+        <div class="card-head">
+          <div class="card-title">
+            <h2>Activity</h2>
+            <p class="sub">Everything that has happened in this window.</p>
+          </div>
+          <div class="row">
+            <button class="btn btn-ghost" id="copy-log" type="button">Copy</button>
+            <button class="btn btn-ghost" id="clear-log" type="button">Clear</button>
+          </div>
+        </div>
+        <ol class="log" id="log" aria-live="polite" aria-label="Activity log"></ol>
+        <p class="empty empty-log" id="log-empty">Nothing has happened yet.</p>
+      </article>
+
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <p>
+      Everything here runs on this machine and over your local network. Nothing is
+      sent to the internet, and the interface itself is reachable only from
+      <code>127.0.0.1</code> with a one-time token.
+    </p>
+    <p class="muted" id="build-line"></p>
+  </footer>
+
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="overlay-card">
+    <h2>This interface needs its token</h2>
+    <p>
+      Open the link printed in the terminal, including the part after
+      <code>#</code>. The token proves the request came from the window this
+      binary opened.
+    </p>
+    <pre id="expected-url">127.0.0.1 · port &lt;port&gt; · #&lt;token&gt;</pre>
+  </div>
+</div>
+
+<template id="chip-template">
+  <button class="chip" type="button">
+    <span class="chip-addr"></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9 9V6.8A1.8 1.8 0 0 1 10.8 5h6.4A1.8 1.8 0 0 1 19 6.8v6.4a1.8 1.8 0 0 1-1.8 1.8H15"/>
+      <path d="M5 9.8h6.4A1.8 1.8 0 0 1 13.2 11.6v6.6A1.8 1.8 0 0 1 11.4 20H5"/>
+    </svg>
+  </button>
+</template>
+
+<div class="toasts" id="toasts" aria-live="assertive" aria-atomic="false"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

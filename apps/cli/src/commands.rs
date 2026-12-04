@@ -80,6 +80,15 @@ impl From<vacuumdrop_platform_windows::AdapterError> for CliError {
 /// Runs the parsed command.
 pub async fn run(cli: Cli) -> std::process::ExitCode {
     let result = match &cli.command {
+        Command::Gui { port, open } => {
+            return match crate::gui::serve(*port, *open, &cli.device_name).await {
+                Ok(()) => ok(),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::ExitCode::from(EXIT_FAILURE)
+                }
+            };
+        }
         Command::Help => {
             println!("{}", usage());
             return ok();
@@ -122,7 +131,7 @@ fn ok() -> std::process::ExitCode {
     std::process::ExitCode::from(EXIT_OK)
 }
 
-fn config(device_name: &str) -> Result<SessionConfig, SessionError> {
+pub(crate) fn config(device_name: &str) -> Result<SessionConfig, SessionError> {
     let c = SessionConfig::new(device_name);
     c.validate()?;
     Ok(c)
@@ -132,7 +141,7 @@ fn config(device_name: &str) -> Result<SessionConfig, SessionError> {
 ///
 /// A counter rather than a random value: ids exist to correlate log lines within
 /// one run, and a predictable counter is easier to read in a capture.
-fn next_session_id() -> SessionId {
+pub(crate) fn next_session_id() -> SessionId {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     SessionId::new(COUNTER.fetch_add(1, Ordering::Relaxed))
@@ -446,7 +455,7 @@ async fn wifi_direct_probe(cli: &Cli) -> Result<(), CliError> {
 /// which asserts the budget stays sane even in a build where the path is compiled
 /// out. Without the `test` arm this is dead code in a default build.
 #[cfg(any(all(windows, feature = "wifi-direct"), test))]
-const GROUP_FORMATION_BUDGET: std::time::Duration = std::time::Duration::from_secs(45);
+pub(crate) const GROUP_FORMATION_BUDGET: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// Lists nearby peers.
 async fn wifi_direct_discover(_cli: &Cli) -> Result<(), CliError> {

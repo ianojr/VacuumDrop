@@ -113,6 +113,10 @@ pub struct PeerDescription {
 impl PeerDescription {
     /// Builds a validated description.
     ///
+    /// The name is checked by [`validate_display_name`], the same function the
+    /// local configuration uses, so a locally chosen name and a received one are
+    /// judged identically.
+    ///
     /// Returns [`Violation`] rather than clamping. Silently truncating a peer's
     /// name would produce a display value the peer never claimed, and quietly
     /// accepting an over-long one is exactly the unbounded input Charter 32
@@ -124,30 +128,7 @@ impl PeerDescription {
         max_chunk_size: u32,
         limits: &crate::limits::Limits,
     ) -> Result<Self, crate::error::Violation> {
-        if display_name.is_empty() {
-            return Err(crate::error::Violation::new(
-                "display_name",
-                "must not be empty",
-            ));
-        }
-        if display_name.len() > limits.max_name_length {
-            return Err(crate::error::Violation::new(
-                "display_name",
-                "exceeds the configured maximum length",
-            ));
-        }
-        if let Some(bad) = display_name.chars().find(|c| is_disallowed_in_name(*c)) {
-            // The character is named in the error because a user seeing "invalid
-            // name" with a nearly-correct name has no way to find the problem.
-            return Err(crate::error::Violation::new(
-                "display_name",
-                match bad {
-                    '\n' | '\r' => "contains a line break",
-                    '\t' => "contains a tab",
-                    _ => "contains a control or invisible formatting character",
-                },
-            ));
-        }
+        validate_display_name("display_name", &display_name, limits)?;
         if supported_versions.is_empty() {
             return Err(crate::error::Violation::new(
                 "supported_versions",
@@ -195,7 +176,55 @@ impl PeerDescription {
     }
 }
 
-/// Whether a character may appear in a peer-supplied device name.
+/// Validates a device name that will be displayed.
+///
+/// Single source of truth for the *name* rules. Three separate paths reach it,
+/// and they must never disagree:
+///
+/// - [`PeerDescription::new`] validates a name received from a peer.
+/// - `vacuumdrop_protocol::SessionConfig::validate` validates the name this
+///   device configured for itself.
+/// - The CLI relies on the second before it opens a socket.
+///
+/// The local path was once validated by a weaker `is_control()` check, so a user
+/// whose own name contained RIGHT-TO-LEFT OVERRIDE passed startup validation,
+/// had the spoofed name printed by `p2p listen`, and was then refused by every
+/// peer that connected. Both sides must judge a name the same way.
+///
+/// Returns [`Violation`] against `field` rather than clamping. Silently
+/// truncating a name would produce a display value the user never chose, and
+/// quietly accepting an over-long one is exactly the unbounded input Charter 32
+/// forbids.
+pub fn validate_display_name(
+    field: &'static str,
+    name: &str,
+    limits: &crate::limits::Limits,
+) -> Result<(), crate::error::Violation> {
+    if name.is_empty() {
+        return Err(crate::error::Violation::new(field, "must not be empty"));
+    }
+    if name.len() > limits.max_name_length {
+        return Err(crate::error::Violation::new(
+            field,
+            "exceeds the configured maximum length",
+        ));
+    }
+    if let Some(bad) = name.chars().find(|c| is_disallowed_in_name(*c)) {
+        // The character is named in the error because a user seeing "invalid
+        // name" with a nearly-correct name has no way to find the problem.
+        return Err(crate::error::Violation::new(
+            field,
+            match bad {
+                '\n' | '\r' => "contains a line break",
+                '\t' => "contains a tab",
+                _ => "contains a control or invisible formatting character",
+            },
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a character must never appear in a displayed device name.
 ///
 /// `char::is_control` is necessary but **not sufficient**. It covers the Unicode
 /// `Cc` category and nothing else, so three classes of hostile character pass it:

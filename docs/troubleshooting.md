@@ -55,7 +55,7 @@ Every mode below has a **defined state transition** out of
 | **`10013` / `WSAEACCES` on any LAN connection** | **VPN filter driver. Check this first** | §3.1 |
 | `10061` actively refused | Nothing listening; wrong port, or the listener died | [`phase2-test.md`](./phase2-test.md) |
 | Timeout, no error | Firewall dropping inbound on the listener | [`phase2-test.md`](./phase2-test.md) |
-| Window flashes and closes | No command given — `p2p` needs a subcommand | `p2p help` |
+| Window flashes and closes | The interface could not bind its port, or no browser could be launched | Run `p2p gui --no-open` and open the printed link manually |
 | Discovery always returns empty | Adapter lacks P2P support, or permission denied | [`discovery.md` §4](./discovery.md), [`platform-android.md` §3](./platform-android.md) |
 | Discovery returns empty on Linux | Driver lacks P2P; wpa_supplicant without `CONFIG_P2P` | [`platform-linux.md` §4](./platform-linux.md) |
 | Connect hangs | Missing timeout on connection establishment | [`transport.md` §6](./transport.md) |
@@ -64,6 +64,8 @@ Every mode below has a **defined state transition** out of
 | RSS grows with file size | Streaming property broken — **stop and fix** | [`file-transfer.md` §11](./file-transfer.md) |
 | Resume restarts from zero | Transfer journal not durable, or not committed | [`file-transfer.md` §4](./file-transfer.md), T-21 |
 | Received file has wrong name / wrong path | Filename sanitisation failure | T-03, T-04 |
+| Device name renders reversed or with invisible characters | Name validation skipped, or split between the local and remote paths | §3.2 |
+| `p2p listen` accepts a name, then every peer refuses it | Local and remote name validation have diverged | §3.2 |
 | Transfer hangs near completion | Missing or too-long final ack / verify timeout | [`protocol.md` §2](./protocol.md) |
 | Peer authenticates then is untrusted | Working as intended — auth ≠ trust | [`security.md` §3](./security.md) |
 | Locked out after failed pairing attempts | Rate limiting; cooldown is time-based | [`security.md` §7](./security.md) |
@@ -109,6 +111,25 @@ try { $c.Connect("192.168.137.1", 9000) } catch { $_.Exception.Message }
 Any VPN can do this, not only Proton. Ruled out along the way: client IP and
 default route correct, ARP resolving, Windows Firewall block rules scoped to
 loopback only, profiles enabled with no default overrides.
+
+### 3.2 A name accepted locally and refused by every peer
+
+**Observed after Phase 3.** `p2p listen --name <name>` printed the name and began
+listening, then every peer that connected dropped the session during the
+handshake.
+
+Signature: the name contains an invisible character, most often RIGHT-TO-LEFT
+OVERRIDE (`U+202E`), a zero-width space, or a BOM. The listener prints the
+name with `exe` apparently before `txt`, or with invisible gaps.
+
+Cause: two validators disagreed about the same concept. `PeerDescription::new`
+validated a received name strictly; `SessionConfig::validate`, which the CLI uses
+for its own name, checked only `char::is_control()`. That function is necessary
+and not sufficient: it covers Unicode `Cc` and none of the format (`Cf`)
+characters that matter.
+
+Fixed by `vacuumdrop_core::validate_display_name`, which both paths call, with a
+test asserting the two paths agree. Use it for any new path that accepts a name.
 
 ---
 
